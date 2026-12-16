@@ -22,6 +22,9 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./vitest.setup.ts'],
+    // The library table tests render full pages in jsdom; on CI runners one
+    // can pass 5s, the default, and fail the production deploy.
+    testTimeout: 15_000,
     include: ['__tests__/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
     exclude: ['node_modules', 'dist'],
     coverage: {
