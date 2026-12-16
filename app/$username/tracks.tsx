@@ -10,13 +10,9 @@ export const Route = createFileRoute('/$username/tracks')({
 function TracksPage() {
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
-      <LibraryHeader
-        active="tracks"
-        title="Your tracks"
-        description="Everything you have saved, ready to play, favorite, queue, or shape into a playlist."
-      />
+      <LibraryHeader active="tracks" title="Your tracks" />
       <ErrorBoundary>
-        <div className="py-8 sm:py-10">
+        <div className="py-4 sm:py-5">
           <TracksTable />
         </div>
       </ErrorBoundary>
