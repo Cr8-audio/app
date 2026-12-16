@@ -30,6 +30,21 @@ export async function favoritesPlaylistsOf(ctx: ReadCtx, user: Doc<'users'>) {
     );
 }
 
+/** IDs of every track in `user`'s Favorites. */
+export async function favoriteTrackIdsOf(ctx: ReadCtx, user: Doc<'users'>) {
+  const ids = new Set<Id<'tracks'>>();
+  for (const playlist of await favoritesPlaylistsOf(ctx, user)) {
+    const rows = await ctx.db
+      .query('playlist_tracks')
+      .withIndex('by_playlist_position', (q) =>
+        q.eq('playlist_id', playlist._id),
+      )
+      .collect();
+    for (const row of rows) ids.add(row.track_id);
+  }
+  return ids;
+}
+
 async function signedInUser(ctx: QueryCtx | MutationCtx) {
   const userId = await getAuthUserId(ctx);
   return userId ? await ctx.db.get(userId) : null;

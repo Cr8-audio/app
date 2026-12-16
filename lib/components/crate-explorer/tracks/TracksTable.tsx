@@ -52,6 +52,8 @@ import { usePlayerStore } from '@/lib/stores';
 import { CrateTrack } from '@/lib/types';
 import { cn } from '@/lib/utils/tailwind';
 import { SearchInput } from './SearchInput';
+import { SelectionBar } from './SelectionBar';
+import { StyleFilters, StyleTags } from './StyleFilters';
 
 const columnHelper = createColumnHelper<CrateTrack>();
 
@@ -62,7 +64,8 @@ const columnHelper = createColumnHelper<CrateTrack>();
  * lg, and genre shows from xl, so the time and actions always fit.
  */
 const COLUMN_CLASS: Record<string, string> = {
-  favorite: 'w-12 pr-0',
+  select: 'w-10 pr-0',
+  favorite: 'w-11 px-0',
   artist: 'hidden w-[22%] lg:table-cell',
   genre: 'hidden w-[20%] xl:table-cell',
   duration: 'w-16 xl:w-[4.5rem]',
@@ -73,12 +76,12 @@ function formatArtists(artist: string, extraArtists: string | null) {
   return extraArtists ? `${artist}, ${extraArtists}` : artist;
 }
 
-function formatGenres(genres: string | null, styles: string | null) {
-  const values = [genres, styles]
-    .filter(Boolean)
-    .map((value) => value?.split(',').join(', '));
-  return values.join(' · ') || '—';
+/** The Convex ID playlists store; library rows carry it as `_id`. */
+function trackKey(track: CrateTrack) {
+  return (track as CrateTrack & { _id?: string })._id ?? track.id;
 }
+
+const PAGE_SIZES = [25, 50, 100];
 
 export default function TracksTable() {
   const { username } = useParams({ strict: false });
@@ -88,8 +91,8 @@ export default function TracksTable() {
 
   const {
     playlists: convexPlaylists,
-    createPlaylist,
-    addTrackToPlaylist,
+    addTracksToPlaylist,
+    createPlaylistWithTracks,
     isLoading: playlistsLoading,
   } = usePlaylists();
   const {
@@ -103,17 +106,26 @@ export default function TracksTable() {
   const { isFavorite: checkIsFavorite, toggleFavorite } = useFavorites();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [style, setStyle] = useState<string | null>(null);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
-    pageSize: 10,
+    pageSize: PAGE_SIZES[0],
   });
+  // Picked tracks by Convex ID, in the order they were picked. Picks stay
+  // across pages, searches and filters, so a set can be gathered from
+  // several corners of the crate.
+  const [picks, setPicks] = useState<Map<string, CrateTrack>>(new Map());
+  const facets = useQuery(api.tracks.getLibraryFacets, {});
 
   // Search, sorting and paging run on the server, which sends one page.
   const search = useDebounce(searchQuery.trim(), 250);
   const sortBy = sorting[0]?.id;
   const libraryOrder = {
     search: search || undefined,
+    style: style ?? undefined,
+    favoritesOnly: favoritesOnly || undefined,
     sortBy: sortBy === 'title' || sortBy === 'artist' ? sortBy : undefined,
     sortDesc: sorting[0]?.desc,
   } as const;
@@ -134,13 +146,54 @@ export default function TracksTable() {
     setSearchQuery(value);
     firstPage();
   };
+  const changeStyle = (value: string | null) => {
+    setStyle(value);
+    firstPage();
+  };
+  const changeFavoritesOnly = (value: boolean) => {
+    setFavoritesOnly(value);
+    firstPage();
+  };
+  const hasFilters = Boolean(searchQuery || style || favoritesOnly);
+  const clearFilters = () => {
+    setSearchQuery('');
+    setStyle(null);
+    setFavoritesOnly(false);
+    firstPage();
+  };
+
+  const isPicked = (track: CrateTrack) => picks.has(trackKey(track));
+  const togglePick = (track: CrateTrack) =>
+    setPicks((current) => {
+      const next = new Map(current);
+      const key = trackKey(track);
+      if (next.has(key)) next.delete(key);
+      else next.set(key, track);
+      return next;
+    });
+  const allPageTracksPicked =
+    pageTracks.length > 0 && pageTracks.every(isPicked);
+  const togglePickPage = () =>
+    setPicks((current) => {
+      const next = new Map(current);
+      for (const track of pageTracks) {
+        if (allPageTracksPicked) next.delete(trackKey(track));
+        else next.set(trackKey(track), track);
+      }
+      return next;
+    });
+  const clearPicks = () => setPicks(new Map());
+
   const [isCreatingPlaylist, setIsCreatingPlaylist] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
-  const [selectedTrack, setSelectedTrack] = useState<CrateTrack | null>(null);
+  // The tracks the playlist dialogs act on: one row's, or the picks.
+  const [targetTracks, setTargetTracks] = useState<CrateTrack[]>([]);
   const [isSavingPlaylist, setIsSavingPlaylist] = useState(false);
-  const [showPlaylistOptions, setShowPlaylistOptions] = useState<string | null>(
-    null,
-  );
+  const [showPlaylistOptions, setShowPlaylistOptions] = useState(false);
+  const targetsArePicks =
+    targetTracks.length > 0 &&
+    targetTracks.every(isPicked) &&
+    targetTracks.length === picks.size;
   const [isTogglingFavorite, setIsTogglingFavorite] = useState<string | null>(
     null,
   );
@@ -219,36 +272,39 @@ export default function TracksTable() {
     }
   };
 
-  const openPlaylistOptions = (track: CrateTrack) => {
-    setSelectedTrack(track);
-    setShowPlaylistOptions(track.id);
+  const openPlaylistOptions = (tracks: CrateTrack[]) => {
+    setTargetTracks(tracks);
+    setShowPlaylistOptions(true);
+  };
+  const openNewPlaylist = (tracks: CrateTrack[]) => {
+    setTargetTracks(tracks);
+    setIsCreatingPlaylist(true);
   };
 
-  const handleAddToPlaylist = async (playlistId: string, track: CrateTrack) => {
+  const handleAddToPlaylist = async (playlistId: string) => {
+    if (targetTracks.length === 0) return;
     try {
-      const trackId = (track as CrateTrack & { _id?: string })._id ?? track.id;
-      await addTrackToPlaylist(playlistId, trackId);
-      setShowPlaylistOptions(null);
+      await addTracksToPlaylist(playlistId, targetTracks.map(trackKey));
+      setShowPlaylistOptions(false);
+      if (targetsArePicks) clearPicks();
     } catch (error) {
       console.error('Failed to add to playlist:', error);
     }
   };
 
   const handleCreateNewPlaylist = async () => {
-    if (!newPlaylistName.trim() || isSavingPlaylist || !selectedTrack) return;
+    if (!newPlaylistName.trim() || isSavingPlaylist) return;
 
     setIsSavingPlaylist(true);
     try {
-      const playlistId = await createPlaylist(newPlaylistName.trim());
-      if (playlistId) {
-        const trackId =
-          (selectedTrack as CrateTrack & { _id?: string })._id ??
-          selectedTrack.id;
-        await addTrackToPlaylist(playlistId, trackId);
-      }
+      await createPlaylistWithTracks(
+        newPlaylistName.trim(),
+        targetTracks.map(trackKey),
+      );
+      if (targetsArePicks) clearPicks();
       setNewPlaylistName('');
       setIsCreatingPlaylist(false);
-      setSelectedTrack(null);
+      setTargetTracks([]);
     } catch (error) {
       console.error('Failed to create playlist:', error);
     } finally {
@@ -256,11 +312,45 @@ export default function TracksTable() {
     }
   };
 
+  const pickedTracks = [...picks.values()];
+  const playPicks = async () => {
+    setQueue(pickedTracks, 0);
+    const didStart = await togglePlayPause(pickedTracks[0]);
+    if (!didStart) toast.error('No playable audio found for this track');
+  };
+  const queuePicks = () => {
+    for (const track of pickedTracks) addToQueue(track);
+    toast.success(
+      `Queued ${pickedTracks.length} ${pickedTracks.length === 1 ? 'track' : 'tracks'}`,
+    );
+  };
+
   // Rebuilt every render on purpose. The cells call handlers that read the
   // page on screen, the favorites and the player; a memo keyed on the player
   // alone kept the first render's empty page and favorites after a remount
   // (switching tabs), so a play queued nothing and hearts showed stale.
   const columns = [
+    columnHelper.display({
+      id: 'select',
+      header: () => (
+        <input
+          type="checkbox"
+          checked={allPageTracksPicked}
+          onChange={togglePickPage}
+          aria-label="Pick every track on this page"
+          className="h-4 w-4 cursor-pointer accent-primary"
+        />
+      ),
+      cell: ({ row }) => (
+        <input
+          type="checkbox"
+          checked={isPicked(row.original)}
+          onChange={() => togglePick(row.original)}
+          aria-label={`Pick ${row.original.title}`}
+          className="h-4 w-4 cursor-pointer accent-primary"
+        />
+      ),
+    }),
     columnHelper.display({
       id: 'favorite',
       header: '',
@@ -382,16 +472,16 @@ export default function TracksTable() {
         </p>
       ),
     }),
-    columnHelper.accessor((row) => row.genres, {
+    columnHelper.accessor((row) => row.styles, {
       id: 'genre',
-      header: 'Genre / style',
+      header: 'Style',
       cell: ({ row }) => (
-        <p
-          className="truncate text-sm text-muted-foreground"
-          title={formatGenres(row.original.genres, row.original.styles)}
-        >
-          {formatGenres(row.original.genres, row.original.styles)}
-        </p>
+        <StyleTags
+          styles={row.original.styles}
+          genres={row.original.genres}
+          activeStyle={style}
+          onSelect={(value) => changeStyle(value === style ? null : value)}
+        />
       ),
     }),
     columnHelper.accessor((row) => row.duration, {
@@ -424,7 +514,7 @@ export default function TracksTable() {
               variant="ghost"
               size="icon"
               className="h-9 w-9 rounded-full"
-              onClick={() => openPlaylistOptions(track)}
+              onClick={() => openPlaylistOptions([track])}
               title="Add to playlist"
               aria-label={`Add ${track.title} to playlist`}
             >
@@ -493,7 +583,7 @@ export default function TracksTable() {
                 {formatImportTime(progress.minutesLeft)} left
               </span>
             ) : (
-              'Search, play, and organize without leaving your library.'
+              'Tap a style to dig, tick tracks to gather a set.'
             )}
           </p>
         </div>
@@ -502,34 +592,46 @@ export default function TracksTable() {
             ref={searchInputRef}
             value={searchQuery}
             onChange={changeSearch}
+            placeholder="Search artist, title or style…"
           />
         </div>
       </div>
+
+      {facets && facets.styles.length > 0 && (
+        <StyleFilters
+          styles={facets.styles}
+          favoriteCount={facets.favoriteCount}
+          style={style}
+          favoritesOnly={favoritesOnly}
+          onStyleChange={changeStyle}
+          onFavoritesOnlyChange={changeFavoritesOnly}
+        />
+      )}
 
       {visibleRows.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-border bg-card/50 px-6 py-16 text-center">
           <Rows3 className="mx-auto h-7 w-7 text-muted-foreground" />
           <h2 className="mt-5 text-lg font-semibold text-foreground">
-            {searchQuery
-              ? 'No tracks match that search'
+            {hasFilters
+              ? 'No tracks match those filters'
               : isImporting
                 ? 'Your tracks are on their way'
                 : 'No tracks saved yet'}
           </h2>
           <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">
-            {searchQuery
-              ? 'Try another artist, title, genre, or style.'
+            {hasFilters
+              ? 'Try another artist, title or style, or clear the filters.'
               : isImporting
                 ? `Crate is fetching the tracklists for your ${progress.total} records from Discogs, ${formatImportTime(progress.minutesLeft)} in all. Tracks appear here as each record arrives.`
                 : 'Explore your Discogs collection to find the music you want close at hand.'}
           </p>
-          {searchQuery ? (
+          {hasFilters ? (
             <Button
               variant="outline"
               className="mt-6 rounded-full"
-              onClick={() => changeSearch('')}
+              onClick={clearFilters}
             >
-              Clear search
+              Clear filters
             </Button>
           ) : (
             <Link
@@ -554,7 +656,11 @@ export default function TracksTable() {
                   key={track.id}
                   className={cn(
                     'rounded-2xl border bg-card p-3',
-                    isCurrent ? 'border-primary/40' : 'border-border/70',
+                    isPicked(track)
+                      ? 'border-primary bg-primary/[0.04]'
+                      : isCurrent
+                        ? 'border-primary/40'
+                        : 'border-border/70',
                   )}
                 >
                   <div className="flex items-center gap-3">
@@ -594,9 +700,16 @@ export default function TracksTable() {
                       <p className="mt-1 truncate text-xs text-muted-foreground">
                         {formatArtists(track.artist, track.extra_artists)}
                       </p>
-                      <p className="mt-1 truncate text-xs text-muted-foreground">
-                        {formatGenres(track.genres, track.styles)}
-                      </p>
+                      <div className="mt-1.5">
+                        <StyleTags
+                          styles={track.styles}
+                          genres={track.genres}
+                          activeStyle={style}
+                          onSelect={(value) =>
+                            changeStyle(value === style ? null : value)
+                          }
+                        />
+                      </div>
                     </div>
                     <Button
                       variant="ghost"
@@ -621,9 +734,18 @@ export default function TracksTable() {
                     </Button>
                   </div>
                   <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2">
-                    <span className="text-xs tabular-nums text-muted-foreground">
-                      {track.duration || '—'}
-                    </span>
+                    <label className="flex min-h-10 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={isPicked(track)}
+                        onChange={() => togglePick(track)}
+                        aria-label={`Pick ${track.title}`}
+                        className="h-4 w-4 accent-primary"
+                      />
+                      <span className="tabular-nums">
+                        {track.duration || '—'}
+                      </span>
+                    </label>
                     <div className="flex items-center gap-1">
                       <Button
                         variant="ghost"
@@ -638,7 +760,7 @@ export default function TracksTable() {
                         variant="ghost"
                         size="sm"
                         className="h-10 rounded-lg px-3"
-                        onClick={() => openPlaylistOptions(track)}
+                        onClick={() => openPlaylistOptions([track])}
                       >
                         <PlusCircle className="mr-2 h-4 w-4" />
                         Playlist
@@ -685,6 +807,7 @@ export default function TracksTable() {
                       'transition-colors hover:bg-muted/35',
                       playingTrackId === row.original.id &&
                         'bg-primary/[0.035]',
+                      isPicked(row.original) && 'bg-primary/[0.06]',
                     )}
                   >
                     {row.getVisibleCells().map((cell) => (
@@ -724,7 +847,7 @@ export default function TracksTable() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {[10, 20, 30, 50].map((pageSize) => (
+                {PAGE_SIZES.map((pageSize) => (
                   <SelectItem key={pageSize} value={String(pageSize)}>
                     {pageSize} per page
                   </SelectItem>
@@ -761,15 +884,23 @@ export default function TracksTable() {
         </div>
       )}
 
-      <Dialog
-        open={showPlaylistOptions !== null}
-        onOpenChange={(open) => {
-          if (!open) setShowPlaylistOptions(null);
-        }}
-      >
+      <SelectionBar
+        count={picks.size}
+        onPlay={() => void playPicks()}
+        onQueue={queuePicks}
+        onAddToPlaylist={() => openPlaylistOptions(pickedTracks)}
+        onNewPlaylist={() => openNewPlaylist(pickedTracks)}
+        onClear={clearPicks}
+      />
+
+      <Dialog open={showPlaylistOptions} onOpenChange={setShowPlaylistOptions}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Add to playlist</DialogTitle>
+            <DialogTitle>
+              {targetTracks.length > 1
+                ? `Add ${targetTracks.length} tracks to a playlist`
+                : 'Add to playlist'}
+            </DialogTitle>
           </DialogHeader>
           <div className="grid gap-2 py-3">
             {convexPlaylists.length > 0 ? (
@@ -780,11 +911,7 @@ export default function TracksTable() {
                     key={playlistId}
                     variant="outline"
                     className="min-h-11 justify-start rounded-xl"
-                    onClick={() => {
-                      if (selectedTrack) {
-                        handleAddToPlaylist(playlistId, selectedTrack);
-                      }
-                    }}
+                    onClick={() => void handleAddToPlaylist(playlistId)}
                   >
                     <ListPlus className="mr-2 h-4 w-4" />
                     {playlist.title || playlist.name}
@@ -801,7 +928,7 @@ export default function TracksTable() {
               className="min-h-11 justify-start rounded-xl"
               onClick={() => {
                 setIsCreatingPlaylist(true);
-                setShowPlaylistOptions(null);
+                setShowPlaylistOptions(false);
               }}
             >
               <Plus className="mr-2 h-4 w-4" />
@@ -814,7 +941,11 @@ export default function TracksTable() {
       <Dialog open={isCreatingPlaylist} onOpenChange={setIsCreatingPlaylist}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Create a playlist</DialogTitle>
+            <DialogTitle>
+              {targetTracks.length > 1
+                ? `New playlist from ${targetTracks.length} tracks`
+                : 'Create a playlist'}
+            </DialogTitle>
           </DialogHeader>
           <div className="py-4">
             <Input

@@ -16,7 +16,7 @@ import {
 } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
 import { resolveCollectionOwnerKey } from './discogsCollection';
-import { favoritesPlaylistsOf } from './favorites';
+import { favoriteTrackIdsOf } from './favorites';
 import {
   decadeOf,
   durationSeconds,
@@ -129,16 +129,6 @@ async function libraryTracksByIds(
     );
   }
   return tracks;
-}
-
-async function favoriteTrackIds(ctx: ReadCtx, user: Doc<'users'>) {
-  const ids = new Set<Id<'tracks'>>();
-  for (const playlist of await favoritesPlaylistsOf(ctx, user)) {
-    for (const { track } of await getPlaylistTracks(ctx, playlist._id)) {
-      ids.add(track._id);
-    }
-  }
-  return ids;
 }
 
 /** Release years by release ID, looked up once per release. */
@@ -276,7 +266,7 @@ export async function libraryStats(
 ) {
   const [tracks, favorites, playlists] = await Promise.all([
     libraryTracksOf(ctx, user),
-    favoriteTrackIds(ctx, user),
+    favoriteTrackIdsOf(ctx, user),
     getPlaylistsForUser(ctx, user),
   ]);
   const releaseIds = new Map(
@@ -332,7 +322,7 @@ export async function searchTracks(
   const offset = input.offset ?? 0;
   const [library, favorites, excluded] = await Promise.all([
     libraryTracksOf(ctx, user),
-    favoriteTrackIds(ctx, user),
+    favoriteTrackIdsOf(ctx, user),
     input.excludePlaylistId
       ? ownedPlaylist(ctx, user, input.excludePlaylistId).then(
           async (playlist) =>

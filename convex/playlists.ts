@@ -707,6 +707,61 @@ export const addTrackToPlaylist = mutation({
   },
 });
 
+/** How many tracks one bulk add may carry. */
+export const MAX_TRACKS_PER_ADD = 200;
+
+/**
+ * Add several tracks to the end of a playlist, in the order given. Tracks
+ * already in it, repeats and deleted tracks are skipped.
+ */
+export const addTracksToPlaylist = mutation({
+  args: {
+    playlistId: v.id('playlists'),
+    trackIds: v.array(v.id('tracks')),
+  },
+  handler: async (ctx, { playlistId, trackIds }) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) {
+      throw new Error('Not authenticated');
+    }
+    if (trackIds.length > MAX_TRACKS_PER_ADD) {
+      throw new Error(`Add at most ${MAX_TRACKS_PER_ADD} tracks at a time`);
+    }
+
+    const playlist = await getOwnedPlaylist(ctx, userId, playlistId);
+    const rows = await ctx.db
+      .query('playlist_tracks')
+      .withIndex('by_playlist_position', (q) => q.eq('playlist_id', playlistId))
+      .collect();
+    const present = new Set(rows.map((row) => row.track_id));
+    let position = (rows.at(-1)?.position ?? -1) + 1;
+    const now = new Date().toISOString();
+    const added: Id<'tracks'>[] = [];
+
+    for (const trackId of trackIds) {
+      if (present.has(trackId) || !(await ctx.db.get(trackId))) continue;
+      present.add(trackId);
+      await ctx.db.insert('playlist_tracks', {
+        id: crypto.randomUUID(),
+        playlist_id: playlistId,
+        track_id: trackId,
+        position: position++,
+        created_at: now,
+      });
+      added.push(trackId);
+    }
+
+    if (added.length) {
+      await ctx.db.patch(playlistId, { updated_at: now });
+      if (isShared(playlistVisibility(playlist))) {
+        await scheduleAudioMatching(ctx, playlistId, added);
+      }
+    }
+
+    return { added: added.length, skipped: trackIds.length - added.length };
+  },
+});
+
 /**
  * Remove a track from a playlist
  */

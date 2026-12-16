@@ -26,6 +26,10 @@ export function usePlaylists() {
   );
   const resetLinkMutation = useMutation(api.playlists.resetPlaylistLink);
   const addTrackMutation = useMutation(api.playlists.addTrackToPlaylist);
+  const addTracksMutation = useMutation(api.playlists.addTracksToPlaylist);
+  const createWithTracksMutation = useMutation(
+    api.playlists.createPlaylistWithTracks,
+  );
   const removeTrackMutation = useMutation(
     api.playlists.removeTrackFromPlaylist,
   );
@@ -181,6 +185,51 @@ export function usePlaylists() {
     [addTrackMutation],
   );
 
+  /** Add tracks to the end of a playlist in this order; repeats are skipped. */
+  const addTracksToPlaylist = useCallback(
+    async (playlistId: Id<'playlists'> | string, trackIds: string[]) => {
+      try {
+        const { added, skipped } = await addTracksMutation({
+          playlistId: playlistId as Id<'playlists'>,
+          trackIds: trackIds as Id<'tracks'>[],
+        });
+        const what = `${added} ${added === 1 ? 'track' : 'tracks'}`;
+        toast.success(
+          skipped
+            ? `Added ${what}; ${skipped} already there`
+            : `Added ${what} to playlist`,
+        );
+        return { added, skipped };
+      } catch (error) {
+        console.error('Error adding tracks to playlist:', error);
+        toast.error('Failed to add tracks');
+        throw error;
+      }
+    },
+    [addTracksMutation],
+  );
+
+  /** Create a playlist holding these tracks, in this order. */
+  const createPlaylistWithTracks = useCallback(
+    async (title: string, trackIds: string[]) => {
+      try {
+        const { playlistId, trackCount } = await createWithTracksMutation({
+          title,
+          trackIds: trackIds as Id<'tracks'>[],
+        });
+        toast.success(
+          `Created “${title.trim()}” with ${trackCount} ${trackCount === 1 ? 'track' : 'tracks'}`,
+        );
+        return playlistId;
+      } catch (error) {
+        console.error('Error creating playlist:', error);
+        toast.error('Failed to create playlist');
+        throw error;
+      }
+    },
+    [createWithTracksMutation],
+  );
+
   const removeTrackFromPlaylist = useCallback(
     async (
       playlistId: Id<'playlists'> | string,
@@ -231,6 +280,8 @@ export function usePlaylists() {
     setPlaylistVisibility,
     resetPlaylistLink,
     addTrackToPlaylist,
+    addTracksToPlaylist,
+    createPlaylistWithTracks,
     removeTrackFromPlaylist,
     reorderPlaylistTracks,
   };
