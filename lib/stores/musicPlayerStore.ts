@@ -26,6 +26,12 @@ let youtubeApiPromise: Promise<void> | null = null;
 let playerInitializationPromise: Promise<void> | null = null;
 let playbackRequestId = 0;
 let videoHost: HTMLElement | null = null;
+/**
+ * The player the current track was loaded into. The player is rebuilt when
+ * its host moves (setPlayerVideoHost) or after a failed start; a new one has
+ * nothing loaded, so "resume" has to load the track again.
+ */
+let loadedInto: YTPlayer | null = null;
 
 /** Past this point in a track, "previous" restarts it, as players do. */
 const RESTART_AFTER_SECONDS = 3;
@@ -55,8 +61,16 @@ interface PlayerState {
   upNext: CrateTrack[];
   /** The current track came from `upNext`, so it has no place in the order. */
   isPlayingUpNext: boolean;
-  /** Why "next" or "previous" last gave up; a new object each time. */
-  playbackIssue: { reason: 'no-audio' | 'unavailable' } | null;
+  /**
+   * Why playback last stopped or didn't start, for the player bar to say; a
+   * new object each time. `no-audio` and `unavailable`: "next" or "previous"
+   * gave up. `video-error`: YouTube refused the track's video (removed, or
+   * not allowed in embeds). `autoplay-blocked`: the browser held playback
+   * until the listener presses play.
+   */
+  playbackIssue: {
+    reason: 'no-audio' | 'unavailable' | 'video-error' | 'autoplay-blocked';
+  } | null;
   isShuffleEnabled: boolean;
   isRepeatEnabled: boolean;
   /** Queue indices in play order; see lib/player/playOrder. */
@@ -360,6 +374,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
               get().stopTimeTracking();
               set((state) => ({
                 isPlaying: false,
+                playbackIssue: { reason: 'video-error' },
                 currentTrack:
                   state.currentTrack?.id === failedTrackId
                     ? { ...state.currentTrack, youtube_video_id: null }
@@ -385,7 +400,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
             },
             onAutoplayBlocked: () => {
               get().stopTimeTracking();
-              set({ isPlaying: false });
+              set({
+                isPlaying: false,
+                playbackIssue: { reason: 'autoplay-blocked' },
+              });
             },
           },
         });
@@ -437,8 +455,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
     try {
       await get().initializePlayer();
-      const { player, isReady, startTimeTracking } = get();
+      const { player, isReady, startTimeTracking, currentTime } = get();
       if (!player || !isReady) return false;
+      // A rebuilt player has nothing loaded: playVideo() would do nothing
+      // while the bar showed the track playing. Load it again from where
+      // it was paused.
+      if (player !== loadedInto) {
+        const outcome = await startTrack(activeTrack, {
+          startSeconds: currentTime,
+        });
+        return outcome === 'playing';
+      }
 
       playbackRequestId += 1;
       player.playVideo();
@@ -680,7 +707,10 @@ type PlayOutcome = 'playing' | 'no-audio' | 'unavailable' | 'superseded';
 
 async function startTrack(
   track: CrateTrack,
-  { fromUpNext = false }: { fromUpNext?: boolean } = {},
+  {
+    fromUpNext = false,
+    startSeconds = 0,
+  }: { fromUpNext?: boolean; startSeconds?: number } = {},
 ): Promise<PlayOutcome> {
   const { getState: get, setState: set } = usePlayerStore;
   const requestId = ++playbackRequestId;
@@ -706,7 +736,9 @@ async function startTrack(
     player.loadVideoById({
       videoId: resolvedTrack.youtube_video_id,
       suggestedQuality: 'highres',
+      ...(startSeconds > 0 && { startSeconds }),
     });
+    loadedInto = player;
 
     set((state) => {
       // A track from `upNext` plays between two tracks of the queue, so the
@@ -729,7 +761,7 @@ async function startTrack(
         playingTrackId: resolvedTrack.id,
         currentTrack: resolvedTrack,
         isPlaying: true,
-        currentTime: 0,
+        currentTime: startSeconds,
         duration: 0,
       };
     });

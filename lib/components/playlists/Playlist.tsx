@@ -73,7 +73,11 @@ export const Playlist = ({ activePlaylistId }: PlaylistProps) => {
   const visibility = VISIBILITY_OPTIONS[activePlaylist.visibility];
 
   const handlePlayTrack = async (track: PlaylistTrack, index: number) => {
-    setQueue(tracks, index);
+    // Pausing or resuming the track that is on keeps the queue and its
+    // shuffle order; only starting a track makes this playlist the queue.
+    if (usePlayerStore.getState().playingTrackId !== track.id) {
+      setQueue(tracks, index);
+    }
     const didStart = await togglePlayPause(track);
     if (!didStart) toast.error('No playable audio found for this track');
   };

@@ -7,8 +7,10 @@ import Sidebar from './Sidebar';
 import TopBar from './TopBar';
 import PersistentPlayer from '@/lib/components/ui/persistent-player';
 import { PlayerVideoDock } from '@/lib/components/ui/player-video-dock';
+import { useIsVideoDocked, VIDEO_DOCK_RESERVE } from '@/lib/player/videoDock';
 import { LoadingSpinner } from '@/lib/components/ui/loading';
 import CrateLogo from '@/lib/components/common/Logo';
+import { APP_SCROLL_ID } from './scroll';
 
 interface AppLayoutProps {
   children: React.ReactNode;
@@ -79,6 +81,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
   const { pathname } = useLocation();
   const { isAuthenticated, isLoading, username } = useAuth();
   useServerAudio(isAuthenticated);
+  const isVideoDocked = useIsVideoDocked();
   const normalizedPath =
     pathname.length > 1 ? pathname.replace(/\/$/, '') : pathname;
   const isAlwaysBareRoute =
@@ -145,8 +148,20 @@ export default function AppLayout({ children }: AppLayoutProps) {
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <TopBar />
-          <main className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <div className="h-full min-h-full">{children}</div>
+          {/* The one scroll container; the router resets it on navigation. */}
+          <main
+            id={APP_SCROLL_ID}
+            data-scroll-restoration-id={APP_SCROLL_ID}
+            className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          >
+            <div
+              className={cn(
+                'min-h-full',
+                isVideoDocked && VIDEO_DOCK_RESERVE.page,
+              )}
+            >
+              {children}
+            </div>
           </main>
           <MobileNavigation username={username} />
         </div>

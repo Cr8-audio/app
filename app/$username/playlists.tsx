@@ -53,7 +53,7 @@ function PlaylistPage() {
 
   if (isLoading) {
     return (
-      <main className="mx-auto w-full max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
         <LibraryHeader
           active="playlists"
           title="Playlists"
@@ -62,7 +62,7 @@ function PlaylistPage() {
         <div className="flex min-h-[360px] items-center justify-center">
           <LoadingSpinner />
         </div>
-      </main>
+      </div>
     );
   }
 
@@ -78,7 +78,7 @@ function PlaylistPage() {
   };
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
+    <div className="mx-auto w-full max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
       <LibraryHeader
         active="playlists"
         title="Playlists"
@@ -218,6 +218,6 @@ function PlaylistPage() {
           </form>
         </DialogContent>
       </Dialog>
-    </main>
+    </div>
   );
 }

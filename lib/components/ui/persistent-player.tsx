@@ -27,6 +27,17 @@ interface PersistentPlayerProps {
   showFavoriteAction?: boolean;
 }
 
+type PlaybackIssue = NonNullable<
+  ReturnType<typeof usePlayerStore.getState>['playbackIssue']
+>;
+
+const PLAYBACK_ISSUE_MESSAGES: Record<PlaybackIssue['reason'], string> = {
+  unavailable: 'Audio search is unavailable right now. Try again in a minute.',
+  'no-audio': 'No audio was found for the next tracks',
+  'video-error': 'YouTube won’t play this track’s video here.',
+  'autoplay-blocked': 'Your browser held playback. Press play to start.',
+};
+
 /** The queue lists this many upcoming tracks and counts the rest. */
 const MAX_UPCOMING_SHOWN = 50;
 
@@ -299,11 +310,7 @@ const PersistentPlayer = ({
   // track ended), so say why here rather than at each button.
   useEffect(() => {
     if (!playbackIssue) return;
-    toast.error(
-      playbackIssue.reason === 'unavailable'
-        ? 'Audio search is unavailable right now. Try again in a minute.'
-        : 'No audio was found for the next tracks',
-    );
+    toast.error(PLAYBACK_ISSUE_MESSAGES[playbackIssue.reason]);
   }, [playbackIssue]);
 
   const handleVolumeChange = (newVolume: number) => {

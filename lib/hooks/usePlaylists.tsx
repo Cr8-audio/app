@@ -29,9 +29,31 @@ export function usePlaylists() {
   const removeTrackMutation = useMutation(
     api.playlists.removeTrackFromPlaylist,
   );
+  // Moving a track up or down shows at once; the server's answer follows.
   const reorderTracksMutation = useMutation(
     api.playlists.reorderPlaylistTracks,
-  );
+  ).withOptimisticUpdate((localStore, { playlistId, trackIds }) => {
+    const current = localStore.getQuery(api.playlists.getUserPlaylists, {});
+    if (current === undefined) return;
+    localStore.setQuery(
+      api.playlists.getUserPlaylists,
+      {},
+      current.map((playlist) => {
+        if (playlist._id !== playlistId) return playlist;
+        const byId = new Map(
+          playlist.tracks.map((track) => [track._id, track]),
+        );
+        const tracks = trackIds.flatMap((trackId) => {
+          const track = byId.get(trackId);
+          return track ? [track] : [];
+        });
+        // The server rejects an order that isn't every track once; so does this.
+        return tracks.length === playlist.tracks.length
+          ? { ...playlist, tracks }
+          : playlist;
+      }),
+    );
+  });
 
   const isLoading = playlistsData === undefined;
   type PlaylistForUi = Exclude<typeof playlistsData, undefined>[number] & {
@@ -182,8 +204,8 @@ export function usePlaylists() {
   const reorderPlaylistTracks = useCallback(
     async (playlistId: Id<'playlists'>, trackIds: Id<'tracks'>[]) => {
       try {
+        // No toast on success: the row moving is the confirmation.
         await reorderTracksMutation({ playlistId, trackIds });
-        toast.success('Playlist order updated');
       } catch (error) {
         console.error('Error reordering playlist:', error);
         toast.error('Failed to reorder playlist');
