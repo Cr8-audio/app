@@ -111,6 +111,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
   const [routeUsername, section, subSection] = normalizedPath
     .split('/')
     .filter(Boolean);
+  const isTracksPage = section === 'tracks';
   const isUsernameRoute =
     routeUsername !== undefined &&
     routeUsername !== 'analyze' &&
@@ -157,12 +158,22 @@ export default function AppLayout({ children }: AppLayoutProps) {
             <div
               className={cn(
                 'min-h-full',
-                isVideoDocked && VIDEO_DOCK_RESERVE.page,
+                isVideoDocked && !isTracksPage && VIDEO_DOCK_RESERVE.page,
               )}
             >
               {children}
             </div>
           </main>
+          {/* Keep picks outside the scrolling rows and above the mobile video. */}
+          {isTracksPage && (
+            <div
+              id="track-selection"
+              className={cn(
+                'shrink-0',
+                isVideoDocked && VIDEO_DOCK_RESERVE.page,
+              )}
+            />
+          )}
           <MobileNavigation username={username} />
         </div>
       </div>

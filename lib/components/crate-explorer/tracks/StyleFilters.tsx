@@ -14,7 +14,7 @@ const chipIdle =
 const chipActive = 'border-primary bg-primary text-primary-foreground';
 
 /** Styles shown before "more", so the chips stay one or two lines. */
-const COLLAPSED_COUNT = 14;
+const COLLAPSED_COUNT = 6;
 
 /**
  * One-tap filters over the library: Favorites and the styles it's deepest
@@ -38,7 +38,7 @@ export function StyleFilters({
 }) {
   const [expanded, setExpanded] = useState(false);
   const top = expanded ? styles : styles.slice(0, COLLAPSED_COUNT);
-  const hiddenCount = styles.length - top.length;
+
   const shown: { name: string; count: number | null }[] =
     style && !top.some((item) => item.name === style)
       ? [
@@ -50,11 +50,20 @@ export function StyleFilters({
         ]
       : top;
 
+  const hiddenCount = expanded
+    ? 0
+    : styles.filter((item) => !shown.some((chip) => chip.name === item.name))
+        .length;
   return (
     <div
       role="group"
       aria-label="Filter by style"
-      className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0"
+      className={cn(
+        'flex gap-1.5 p-1 -m-1',
+        expanded
+          ? 'max-h-52 flex-wrap overflow-y-auto'
+          : 'overflow-x-auto [scrollbar-width:none] sm:flex-wrap sm:overflow-visible',
+      )}
     >
       <button
         type="button"
@@ -73,7 +82,10 @@ export function StyleFilters({
             key={item.name}
             type="button"
             aria-pressed={isActive}
-            onClick={() => onStyleChange(isActive ? null : item.name)}
+            onClick={() => {
+              onStyleChange(isActive ? null : item.name);
+              setExpanded(false);
+            }}
             className={cn(chip, isActive ? chipActive : chipIdle)}
           >
             {item.name}
@@ -87,6 +99,7 @@ export function StyleFilters({
       {(hiddenCount > 0 || expanded) && (
         <button
           type="button"
+          aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
           className={cn(chip, 'border-dashed', chipIdle)}
         >
@@ -118,7 +131,7 @@ export function StyleTags({
   const genreText = (genres ?? '').split(',').join(', ');
   if (values.length === 0) {
     return (
-      <span className="truncate text-xs text-muted-foreground">
+      <span className="block truncate text-xs text-muted-foreground">
         {genreText || '—'}
       </span>
     );
@@ -126,7 +139,7 @@ export function StyleTags({
   const hidden = values.slice(max);
   return (
     <div
-      className="flex min-w-0 items-center gap-1 overflow-hidden"
+      className="flex min-w-0 items-center gap-1"
       title={[genreText, values.join(', ')].filter(Boolean).join(' · ')}
     >
       {values.slice(0, max).map((value) => (
@@ -136,7 +149,7 @@ export function StyleTags({
           onClick={() => onSelect(value)}
           aria-label={`Show only ${value}`}
           className={cn(
-            'min-w-0 shrink truncate rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors',
+            'min-w-0 shrink truncate rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
             value === activeStyle
               ? 'bg-primary text-primary-foreground'
               : 'bg-muted text-muted-foreground hover:bg-primary/10 hover:text-primary',

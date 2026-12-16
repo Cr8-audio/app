@@ -198,6 +198,42 @@ const pick = (title: string) =>
   );
 
 describe('curating from the library table', () => {
+  it('picks a range in click order and removes a pick from the review dialog', () => {
+    render(<TracksTable />);
+    const rows = screen.getAllByRole('row').slice(1);
+    fireEvent.click(rows[5]);
+    fireEvent.click(rows[2].querySelector('input')!, { shiftKey: true });
+    fireEvent.click(screen.getByText('4 picked'));
+    const items = screen.getAllByRole('listitem');
+    expect(items.map((item) => item.querySelector('p')?.textContent)).toEqual([
+      'Track t5',
+      'Track t4',
+      'Track t3',
+      'Track t2',
+    ]);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Remove Track t4 from picks' }),
+    );
+    expect(screen.getByText('3 picked')).toBeTruthy();
+    expect(rows[4].querySelector('input')?.checked).toBe(false);
+  });
+
+  it('keeps actions independent of picks and clears filters without losing picks', () => {
+    render(<TracksTable />);
+    const rows = screen.getAllByRole('row').slice(1);
+    fireEvent.click(rows[0].querySelector('p')!);
+    fireEvent.click(rows[1].querySelector('button[title="Add to queue"]')!);
+    expect(screen.getByText('1 picked')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Boogie/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Favorites/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(lastLibraryArgs()).toMatchObject({
+      style: undefined,
+      favoritesOnly: undefined,
+    });
+    expect(screen.getByText('1 picked')).toBeTruthy();
+  });
+
   it('filters by a style chip or a row tag, and by favorites', () => {
     render(<TracksTable />);
     fireEvent.click(screen.getByRole('button', { name: /^Broken Beat/ }));

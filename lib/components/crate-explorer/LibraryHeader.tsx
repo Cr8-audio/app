@@ -7,7 +7,7 @@ type LibrarySection = 'tracks' | 'discogs' | 'playlists';
 interface LibraryHeaderProps {
   active: LibrarySection;
   title: string;
-  description: string;
+  description?: string;
 }
 
 const sections = [
@@ -39,24 +39,31 @@ export function LibraryHeader({
   const { username } = useParams({ strict: false });
 
   return (
-    <div className="border-b border-border/70 pt-8 sm:pt-12">
-      <div className="space-y-3 pb-7">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
-          Library
-        </p>
-        <div className="max-w-3xl space-y-2">
-          <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-            {title}
-          </h1>
-          <p className="max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
-            {description}
+    <div
+      className={cn(
+        'border-b border-border/70',
+        description ? 'pt-8 sm:pt-12' : 'pt-2',
+      )}
+    >
+      {description && (
+        <div className="space-y-3 pb-7">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+            Library
           </p>
+          <div className="max-w-3xl space-y-2">
+            <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+              {title}
+            </h1>
+            <p className="max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
+              {description}
+            </p>
+          </div>
         </div>
-      </div>
-
+      )}
+      {!description && <h1 className="sr-only">{title}</h1>}
       <nav
         aria-label="Library sections"
-        className="-mb-px flex gap-6 overflow-x-auto"
+        className="-mb-px flex justify-between gap-2 sm:justify-start sm:gap-6 overflow-x-auto"
       >
         {sections.map((section) => {
           const Icon = section.icon;
