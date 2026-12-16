@@ -14,6 +14,25 @@ export interface LibraryTrackFields {
 
 export const MAX_PAGE_SIZE = 100;
 
+export interface LibraryOrder<T> {
+  search?: string;
+  /** An exact Discogs style, e.g. "Broken Beat", ignoring case. */
+  style?: string;
+  sortBy?: LibrarySortField;
+  sortDesc?: boolean;
+  /** A server-side condition, e.g. "is a favorite". */
+  where?: (track: T) => boolean;
+}
+
+/** Whether a track carries this exact style (case-insensitive). */
+export function hasStyle(track: LibraryTrackFields, style: string) {
+  const wanted = style.trim().toLowerCase();
+  if (!wanted) return true;
+  return (track.styles ?? '')
+    .split(',')
+    .some((value) => value.trim().toLowerCase() === wanted);
+}
+
 /** Case-insensitive match on title, artist, genres or styles. */
 export function matchesSearch(track: LibraryTrackFields, search: string) {
   const needle = search.trim().toLowerCase();
@@ -26,13 +45,14 @@ export function matchesSearch(track: LibraryTrackFields, search: string) {
 /** The tracks matching a search, in the order the library lists them. */
 export function libraryOrder<T extends LibraryTrackFields>(
   tracks: T[],
-  {
-    search = '',
-    sortBy,
-    sortDesc = false,
-  }: { search?: string; sortBy?: LibrarySortField; sortDesc?: boolean },
+  { search = '', style, sortBy, sortDesc = false, where }: LibraryOrder<T>,
 ) {
-  const filtered = tracks.filter((track) => matchesSearch(track, search));
+  const filtered = tracks.filter(
+    (track) =>
+      matchesSearch(track, search) &&
+      (!style || hasStyle(track, style)) &&
+      (!where || where(track)),
+  );
   if (sortBy) {
     const direction = sortDesc ? -1 : 1;
     // Array.prototype.sort is stable, so ties keep collection order.
@@ -53,13 +73,7 @@ export function libraryPage<T extends LibraryTrackFields>(
     pageIndex,
     pageSize,
     ...order
-  }: {
-    search?: string;
-    sortBy?: LibrarySortField;
-    sortDesc?: boolean;
-    pageIndex: number;
-    pageSize: number;
-  },
+  }: LibraryOrder<T> & { pageIndex: number; pageSize: number },
 ) {
   const filtered = libraryOrder(tracks, order);
 

@@ -90,4 +90,21 @@ describe('library pages', () => {
       libraryPage(big, { pageIndex: 0, pageSize: 1000 }).tracks,
     ).toHaveLength(MAX_PAGE_SIZE);
   });
+
+  it('filters by exact style and server conditions, keeping the total', () => {
+    const titles = (order: Parameters<typeof libraryOrder>[1]) =>
+      libraryOrder(tracks, order).map((track) => track.title);
+    expect(titles({ style: 'minimal' })).toEqual(['Timemorf', 'bach to back']);
+    // Exact style, not a substring: "House" isn't "Microhouse".
+    expect(titles({ style: 'House' })).toEqual([]);
+    expect(
+      titles({
+        style: 'Minimal',
+        where: (track) => track.title !== 'Timemorf',
+      }),
+    ).toEqual(['bach to back']);
+    expect(
+      libraryPage(tracks, { style: 'Microhouse', pageIndex: 0, pageSize: 10 }),
+    ).toMatchObject({ total: 5, filteredTotal: 1 });
+  });
 });

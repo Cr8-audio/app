@@ -11,8 +11,15 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
   useParams: () => ({ username: 'paprika' }),
 }));
+const addTracksToPlaylist = vi.fn(async () => ({ added: 0, skipped: 0 }));
+const createPlaylistWithTracks = vi.fn(async () => 'new-playlist');
 vi.mock('@/lib/hooks/usePlaylists', () => ({
-  usePlaylists: () => ({ playlists: [], isLoading: false }),
+  usePlaylists: () => ({
+    playlists: [{ _id: 'p1', title: 'Paprika Selects' }],
+    isLoading: false,
+    addTracksToPlaylist,
+    createPlaylistWithTracks,
+  }),
 }));
 // Like the real hook, each render gets a lookup over that render's favorites.
 const favorites = new Set<string>();
@@ -46,16 +53,28 @@ beforeEach(() => {
   vi.mocked(useConvex).mockReturnValue({
     query: loadLibrary,
   } as unknown as ReturnType<typeof useConvex>);
-  vi.mocked(useQuery).mockImplementation(((query: never) =>
-    getFunctionName(query) === 'tracks:listLibrary'
-      ? {
+  vi.mocked(useQuery).mockImplementation(((query: never) => {
+    switch (getFunctionName(query)) {
+      case 'tracks:listLibrary':
+        return {
           tracks: page,
           total: 25,
           filteredTotal: 25,
           pageIndex: 0,
           pageCount: 3,
-        }
-      : { total: 3, ready: 3, minutesLeft: 0 }) as typeof useQuery);
+        };
+      case 'tracks:getLibraryFacets':
+        return {
+          styles: [
+            { name: 'Broken Beat', count: 12 },
+            { name: 'Boogie', count: 9 },
+          ],
+          favoriteCount: 4,
+        };
+      default:
+        return { total: 3, ready: 3, minutesLeft: 0 };
+    }
+  }) as typeof useQuery);
 });
 
 afterEach(() => {
@@ -159,5 +178,106 @@ describe('after the table mounts before its data (switching tabs)', () => {
     expect(
       row.querySelector('button[aria-label="Remove from favorites"]'),
     ).not.toBeNull();
+  });
+});
+
+/** The arguments of the latest library page request. */
+const lastLibraryArgs = () =>
+  vi
+    .mocked(useQuery)
+    .mock.calls.filter(
+      ([query]) => getFunctionName(query as never) === 'tracks:listLibrary',
+    )
+    .at(-1)?.[1];
+
+const pick = (title: string) =>
+  fireEvent.click(
+    screen
+      .getByRole('row', { name: new RegExp(`${title}$|${title}\\b`) })
+      .querySelector(`input[aria-label="Pick ${title}"]`)!,
+  );
+
+describe('curating from the library table', () => {
+  it('filters by a style chip or a row tag, and by favorites', () => {
+    render(<TracksTable />);
+    fireEvent.click(screen.getByRole('button', { name: /^Broken Beat/ }));
+    expect(lastLibraryArgs()).toMatchObject({
+      style: 'Broken Beat',
+      pageIndex: 0,
+    });
+
+    // Tapping the active style again clears it.
+    fireEvent.click(screen.getByRole('button', { name: /^Broken Beat/ }));
+    expect(lastLibraryArgs()).toMatchObject({ style: undefined });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Favorites/ }));
+    expect(lastLibraryArgs()).toMatchObject({ favoritesOnly: true });
+  });
+
+  it('filters from a style tag on a row', () => {
+    page[0] = track('t0', { styles: 'Future Jazz,Broken Beat' });
+    try {
+      render(<TracksTable />);
+      fireEvent.click(
+        screen.getAllByRole('button', { name: 'Show only Future Jazz' })[0],
+      );
+      expect(lastLibraryArgs()).toMatchObject({ style: 'Future Jazz' });
+      // Shown as a chip even though it isn't a top style.
+      expect(
+        screen.getByRole('button', { name: /^Future Jazz/, pressed: true }),
+      ).toBeTruthy();
+    } finally {
+      page[0] = library[0];
+    }
+  });
+
+  it('gathers picks into a new playlist, in the order picked', async () => {
+    render(<TracksTable />);
+    pick('Track t3');
+    pick('Track t1');
+    pick('Track t7');
+    pick('Track t7'); // unpicked again
+    expect(screen.getByText('2 picked')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /New playlist/ }));
+    fireEvent.change(screen.getByPlaceholderText('Playlist name'), {
+      target: { value: 'Paprika Selects' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create playlist' }));
+
+    await waitFor(() =>
+      expect(createPlaylistWithTracks).toHaveBeenCalledWith('Paprika Selects', [
+        't3',
+        't1',
+      ]),
+    );
+    await waitFor(() => expect(screen.queryByText('2 picked')).toBeNull());
+  });
+
+  it('adds every pick on the page to an existing playlist', async () => {
+    render(<TracksTable />);
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Pick every track on this page' }),
+    );
+    expect(screen.getByText('10 picked')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Add to playlist/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Paprika Selects' }));
+
+    await waitFor(() =>
+      expect(addTracksToPlaylist).toHaveBeenCalledWith(
+        'p1',
+        page.map((item) => item.id),
+      ),
+    );
+  });
+
+  it('plays the picks as a queue', async () => {
+    render(<TracksTable />);
+    pick('Track t5');
+    pick('Track t2');
+    fireEvent.click(screen.getByRole('button', { name: 'Play picked tracks' }));
+    await waitFor(() => expect(playingId()).toBe('t5'));
+    expect(player().queue.map((item) => item.id)).toEqual(['t5', 't2']);
   });
 });

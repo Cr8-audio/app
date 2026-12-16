@@ -3,15 +3,36 @@ import { query, type QueryCtx } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
 import { v } from 'convex/values';
 import { resolveCollectionOwnerKey } from './discogsCollection';
+import { favoriteTrackIdsOf } from './favorites';
 import { libraryOrder, libraryPage } from './lib/libraryPage';
+import { splitList, topCounts } from './lib/mcp/library';
 import { trackAudioStatus } from './lib/playlistSharing';
 
 /** Every track on the signed-in user's records, in collection order. */
 async function collectionTracks(ctx: QueryCtx) {
+  const user = await signedInUser(ctx);
+  return user ? await libraryTracksOf(ctx, user) : null;
+}
+
+async function signedInUser(ctx: QueryCtx) {
   const userId = await getAuthUserId(ctx);
-  const user = userId ? await ctx.db.get(userId) : null;
-  if (!user) return null;
-  return await libraryTracksOf(ctx, user);
+  return userId ? await ctx.db.get(userId) : null;
+}
+
+/**
+ * The signed-in user's tracks and the conditions the library view adds on
+ * the server (favorites only).
+ */
+async function libraryView(ctx: QueryCtx, favoritesOnly: boolean | undefined) {
+  const user = await signedInUser(ctx);
+  if (!user) return { tracks: [] as Doc<'tracks'>[], where: undefined };
+  const tracks = await libraryTracksOf(ctx, user);
+  if (!favoritesOnly) return { tracks, where: undefined };
+  const favorites = await favoriteTrackIdsOf(ctx, user);
+  return {
+    tracks,
+    where: (track: Doc<'tracks'>) => favorites.has(track._id),
+  };
 }
 
 /** Every track on `user`'s records, in collection order. */
@@ -47,6 +68,8 @@ function toLibraryTrack(track: Doc<'tracks'>) {
 
 const libraryOrderArgs = {
   search: v.optional(v.string()),
+  style: v.optional(v.string()),
+  favoritesOnly: v.optional(v.boolean()),
   sortBy: v.optional(v.union(v.literal('title'), v.literal('artist'))),
   sortDesc: v.optional(v.boolean()),
 };
@@ -57,9 +80,9 @@ const libraryOrderArgs = {
  */
 export const listLibrary = query({
   args: { ...libraryOrderArgs, pageIndex: v.number(), pageSize: v.number() },
-  handler: async (ctx, args) => {
-    const tracks = (await collectionTracks(ctx)) ?? [];
-    const page = libraryPage(tracks, args);
+  handler: async (ctx, { favoritesOnly, ...args }) => {
+    const { tracks, where } = await libraryView(ctx, favoritesOnly);
+    const page = libraryPage(tracks, { ...args, where });
     return { ...page, tracks: page.tracks.map(toLibraryTrack) };
   },
 });
@@ -71,9 +94,9 @@ export const listLibrary = query({
  */
 export const listLibraryQueue = query({
   args: libraryOrderArgs,
-  handler: async (ctx, args) => {
-    const tracks = (await collectionTracks(ctx)) ?? [];
-    return libraryOrder(tracks, args).map((track) => ({
+  handler: async (ctx, { favoritesOnly, ...args }) => {
+    const { tracks, where } = await libraryView(ctx, favoritesOnly);
+    return libraryOrder(tracks, { ...args, where }).map((track) => ({
       id: track.id || track._id,
       discogs_release_id: String(track.discogs_release_id),
       youtube_video_id: track.youtube_video_id ?? null,
@@ -84,6 +107,29 @@ export const listLibraryQueue = query({
       artwork: track.artwork ?? null,
       audio_status: trackAudioStatus(track),
     }));
+  },
+});
+
+/**
+ * The styles the library is deepest in, with track counts, for the
+ * library's one-tap filters, and how many tracks are favorites.
+ */
+export const getLibraryFacets = query({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, { limit = 30 }) => {
+    const user = await signedInUser(ctx);
+    if (!user) return { styles: [], favoriteCount: 0 };
+    const [tracks, favorites] = await Promise.all([
+      libraryTracksOf(ctx, user),
+      favoriteTrackIdsOf(ctx, user),
+    ]);
+    return {
+      styles: topCounts(
+        tracks.flatMap((track) => splitList(track.styles)),
+        Math.min(Math.max(Math.floor(limit), 1), 100),
+      ),
+      favoriteCount: tracks.filter((track) => favorites.has(track._id)).length,
+    };
   },
 });
 
