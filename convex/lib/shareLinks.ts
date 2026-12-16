@@ -1,4 +1,7 @@
-/** Links and embed code for a shared playlist. */
+/**
+ * Links and embed code for a shared playlist. Shared by the app's share dialog
+ * and the MCP server, so both hand out the same URLs and iframe.
+ */
 
 export const EMBED_HEIGHT = 380;
 

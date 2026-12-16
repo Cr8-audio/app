@@ -154,6 +154,25 @@ export default defineSchema({
     .index('by_discogs_release', ['discogs_release_id'])
     .index('by_user_and_release', ['user_id', 'discogs_release_id']),
 
+  // Personal access tokens for the MCP server (convex/mcpHttp.ts). Only the
+  // SHA-256 of a token is stored; the token itself is shown once, at creation.
+  mcp_tokens: defineTable({
+    userId: v.id('users'),
+    name: v.string(),
+    tokenHash: v.string(),
+    // The first characters of the token, so people can tell tokens apart.
+    prefix: v.string(),
+    scope: v.union(v.literal('read'), v.literal('write')),
+    createdAt: v.number(),
+    lastUsedAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+    // Fixed-window request counter for rate limiting.
+    windowStart: v.optional(v.number()),
+    windowCount: v.optional(v.number()),
+  })
+    .index('by_token_hash', ['tokenHash'])
+    .index('by_user', ['userId']),
+
   waitlist: defineTable({
     email: v.string(),
     user_type: v.string(),

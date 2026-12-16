@@ -13,6 +13,7 @@ import {
   isLegacyFlagSet,
   isShared,
   playlistVisibility,
+  type PlaylistVisibility,
   trackAudioStatus,
 } from './lib/playlistSharing';
 
@@ -26,7 +27,7 @@ const vVisibility = v.union(
 const vPlayMode = v.union(v.literal('in_order'), v.literal('shuffle'));
 
 /** The owner's view: legacy flags resolved into visibility and play mode. */
-function normalizePlaylist(playlist: Doc<'playlists'>) {
+export function normalizePlaylist(playlist: Doc<'playlists'>) {
   // is_public is legacy; visibility replaces it.
   const { is_public: _legacyIsPublic, ...rest } = playlist;
   return {
@@ -38,11 +39,14 @@ function normalizePlaylist(playlist: Doc<'playlists'>) {
 }
 
 /** The ID in a playlist's public link. */
-function publicIdOf(playlist: Doc<'playlists'>) {
+export function publicIdOf(playlist: Doc<'playlists'>) {
   return playlist.share_id ?? playlist.id;
 }
 
-function toPlaylistTrack(track: Doc<'tracks'>, playlistPosition: number) {
+export function toPlaylistTrack(
+  track: Doc<'tracks'>,
+  playlistPosition: number,
+) {
   return {
     ...track,
     discogs_release_id: String(track.discogs_release_id),
@@ -57,7 +61,7 @@ function toPlaylistTrack(track: Doc<'tracks'>, playlistPosition: number) {
   };
 }
 
-async function isPlaylistOwner(
+export async function isPlaylistOwner(
   ctx: DatabaseContext,
   userId: Id<'users'>,
   playlist: Doc<'playlists'>,
@@ -70,7 +74,7 @@ async function isPlaylistOwner(
   );
 }
 
-async function getPlaylistTracks(
+export async function getPlaylistTracks(
   ctx: DatabaseContext,
   playlistId: Id<'playlists'>,
 ) {
@@ -156,8 +160,8 @@ export async function getPlaylistsForUser(
  * whichever id was current when they were made (email, Convex id, or the
  * migrated Supabase id).
  */
-async function getOwnedPlaylist(
-  ctx: MutationCtx,
+export async function getOwnedPlaylist(
+  ctx: DatabaseContext,
   userId: Id<'users'>,
   playlistId: Id<'playlists'>,
 ) {
@@ -417,6 +421,53 @@ export const createPlaylist = mutation({
 });
 
 /**
+ * Insert a private playlist owned by `user` holding `trackIds` in order.
+ * Duplicates and IDs of deleted tracks are skipped.
+ */
+export async function insertPlaylistWithTracks(
+  ctx: MutationCtx,
+  user: Doc<'users'>,
+  {
+    title,
+    description,
+    trackIds,
+  }: { title: string; description?: string; trackIds: Id<'tracks'>[] },
+) {
+  const trimmed = title.trim();
+  if (!trimmed) {
+    throw new Error('Playlist title is required');
+  }
+
+  const now = new Date().toISOString();
+  const playlistId = await ctx.db.insert('playlists', {
+    id: crypto.randomUUID(),
+    user_id: user.email || user._id,
+    title: trimmed,
+    description: description || '',
+    visibility: 'private',
+    is_favorites: false,
+    created_at: now,
+    updated_at: now,
+  });
+
+  const uniqueTrackIds = [...new Set(trackIds)];
+  let added = 0;
+  for (const trackId of uniqueTrackIds) {
+    if (!(await ctx.db.get(trackId))) continue;
+    await ctx.db.insert('playlist_tracks', {
+      id: crypto.randomUUID(),
+      playlist_id: playlistId,
+      track_id: trackId,
+      position: added,
+      created_at: now,
+    });
+    added++;
+  }
+
+  return { playlistId, trackCount: added };
+}
+
+/**
  * Create a playlist and add tracks to it in one transaction, in the order
  * given.
  */
@@ -435,38 +486,11 @@ export const createPlaylistWithTracks = mutation({
     if (!user) {
       throw new Error('User not found');
     }
-    const trimmed = title.trim();
-    if (!trimmed) {
-      throw new Error('Playlist title is required');
-    }
-
-    const now = new Date().toISOString();
-    const playlistId = await ctx.db.insert('playlists', {
-      id: crypto.randomUUID(),
-      user_id: user.email || userId,
-      title: trimmed,
-      description: description || '',
-      visibility: 'private',
-      is_favorites: false,
-      created_at: now,
-      updated_at: now,
+    return await insertPlaylistWithTracks(ctx, user, {
+      title,
+      description,
+      trackIds,
     });
-
-    const uniqueTrackIds = [...new Set(trackIds)];
-    let added = 0;
-    for (const trackId of uniqueTrackIds) {
-      if (!(await ctx.db.get(trackId))) continue;
-      await ctx.db.insert('playlist_tracks', {
-        id: crypto.randomUUID(),
-        playlist_id: playlistId,
-        track_id: trackId,
-        position: added,
-        created_at: now,
-      });
-      added++;
-    }
-
-    return { playlistId, trackCount: added };
   },
 });
 
@@ -515,28 +539,40 @@ export const setPlaylistVisibility = mutation({
     }
 
     const playlist = await getOwnedPlaylist(ctx, userId, playlistId);
-    if (isLegacyFlagSet(playlist.is_favorites) && isShared(visibility)) {
-      throw new Error('Favorites stay private');
-    }
-
-    const shareId = isShared(visibility)
-      ? shareIdFor(playlist)
-      : playlist.share_id;
-
-    await ctx.db.patch(playlistId, {
-      visibility,
-      share_id: shareId,
-      is_public: undefined,
-      updated_at: new Date().toISOString(),
-    });
-
-    if (isShared(visibility)) {
-      await scheduleAudioMatching(ctx, playlistId);
-    }
-
-    return { visibility, shareId: shareId ?? null };
+    return await applyPlaylistVisibility(ctx, playlist, visibility);
   },
 });
+
+/**
+ * Set a playlist's visibility. Sharing gives it a share ID and starts
+ * matching audio for its tracks. Favorites can't be shared.
+ */
+export async function applyPlaylistVisibility(
+  ctx: MutationCtx,
+  playlist: Doc<'playlists'>,
+  visibility: PlaylistVisibility,
+) {
+  if (isLegacyFlagSet(playlist.is_favorites) && isShared(visibility)) {
+    throw new Error('Favorites stay private');
+  }
+
+  const shareId = isShared(visibility)
+    ? shareIdFor(playlist)
+    : playlist.share_id;
+
+  await ctx.db.patch(playlist._id, {
+    visibility,
+    share_id: shareId,
+    is_public: undefined,
+    updated_at: new Date().toISOString(),
+  });
+
+  if (isShared(visibility)) {
+    await scheduleAudioMatching(ctx, playlist._id);
+  }
+
+  return { visibility, shareId: shareId ?? null };
+}
 
 /** The link ID a playlist gets when it's shared. */
 function shareIdFor(playlist: Doc<'playlists'>) {
@@ -572,7 +608,7 @@ export const resetPlaylistLink = mutation({
  * Match audio on the server for a shared playlist's tracks, so listeners
  * never spend YouTube quota from their browsers (see playlistAudio.ts).
  */
-async function scheduleAudioMatching(
+export async function scheduleAudioMatching(
   ctx: MutationCtx,
   playlistId: Id<'playlists'>,
   trackIds?: Id<'tracks'>[],
@@ -719,39 +755,49 @@ export const reorderPlaylistTracks = mutation({
     }
 
     await getOwnedPlaylist(ctx, userId, playlistId);
-
-    const playlistTracks = await ctx.db
-      .query('playlist_tracks')
-      .withIndex('by_playlist_position', (q) => q.eq('playlist_id', playlistId))
-      .collect();
-
-    const uniqueTrackIds = new Set(trackIds);
-    const playlistTrackByTrackId = new Map(
-      playlistTracks.map((playlistTrack) => [
-        playlistTrack.track_id,
-        playlistTrack,
-      ]),
-    );
-
-    if (
-      uniqueTrackIds.size !== trackIds.length ||
-      playlistTracks.length !== trackIds.length ||
-      playlistTrackByTrackId.size !== playlistTracks.length ||
-      trackIds.some((trackId) => !playlistTrackByTrackId.has(trackId))
-    ) {
-      throw new Error('Track order must contain every playlist track once');
-    }
-
-    for (const [position, trackId] of trackIds.entries()) {
-      const playlistTrack = playlistTrackByTrackId.get(trackId);
-      if (!playlistTrack || playlistTrack.position === position) continue;
-      await ctx.db.patch(playlistTrack._id, { position });
-    }
-
-    await ctx.db.patch(playlistId, {
-      updated_at: new Date().toISOString(),
-    });
-
+    await applyTrackOrder(ctx, playlistId, trackIds);
     return { success: true, trackCount: trackIds.length };
   },
 });
+
+/**
+ * Give a playlist's tracks the order of `trackIds`, which must hold every
+ * track in the playlist exactly once, so a reorder never adds or drops one.
+ */
+export async function applyTrackOrder(
+  ctx: MutationCtx,
+  playlistId: Id<'playlists'>,
+  trackIds: Id<'tracks'>[],
+) {
+  const playlistTracks = await ctx.db
+    .query('playlist_tracks')
+    .withIndex('by_playlist_position', (q) => q.eq('playlist_id', playlistId))
+    .collect();
+
+  const uniqueTrackIds = new Set(trackIds);
+  const playlistTrackByTrackId = new Map(
+    playlistTracks.map((playlistTrack) => [
+      playlistTrack.track_id,
+      playlistTrack,
+    ]),
+  );
+
+  if (
+    uniqueTrackIds.size !== trackIds.length ||
+    playlistTracks.length !== trackIds.length ||
+    playlistTrackByTrackId.size !== playlistTracks.length ||
+    trackIds.some((trackId) => !playlistTrackByTrackId.has(trackId))
+  ) {
+    throw new Error('Track order must contain every playlist track once');
+  }
+
+  for (const [position, trackId] of trackIds.entries()) {
+    const playlistTrack = playlistTrackByTrackId.get(trackId);
+    if (!playlistTrack || playlistTrack.position === position) continue;
+    await ctx.db.patch(playlistTrack._id, { position });
+  }
+
+  await ctx.db.patch(playlistId, {
+    updated_at: new Date().toISOString(),
+  });
+}
