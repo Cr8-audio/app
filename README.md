@@ -6,10 +6,10 @@ through YouTube, and build playlists you can share with a public link.
 
 Live at [cr8.audio](https://cr8.audio).
 
-Crate is moving toward an MCP server, so you can search your collection and
-build playlists from any agent harness (Claude, ChatGPT, …). The app has no
-built-in assistant: the harness is the chat, and it runs on the user's own
-model subscription.
+Crate has an [MCP server](docs/mcp.md), so you can search your collection
+and build playlists from any MCP client (Claude Code, Codex, Claude Desktop,
+…). The app has no built-in assistant: the client is the chat, and it runs on
+the user's own model subscription.
 
 ## Stack
 
@@ -22,7 +22,7 @@ model subscription.
 
 ## Getting started
 
-You need Node 20+, pnpm 9+ and a Convex account.
+You need Node 22+, pnpm 9+ and a Convex account.
 
 ```bash
 pnpm install
@@ -43,14 +43,16 @@ Then set the variables below.
 
 ## Environment variables
 
-| Variable                                          | Where                               | Used for                                                                  |
-| ------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------- |
-| `DISCOGS_CONSUMER_KEY`, `DISCOGS_CONSUMER_SECRET` | Convex deployment                   | Discogs sign-in, collection sync and search                               |
-| `JWT_PRIVATE_KEY`, `JWKS`, `SITE_URL`             | Convex deployment                   | Convex Auth (set by `npx @convex-dev/auth`)                               |
-| `YOUTUBE_API_KEY`                                 | Worker secret (`.dev.vars` locally) | `/api/external/youtube/*` track lookup                                    |
-| `YOUTUBE_API_KEY`                                 | Convex deployment                   | Matching audio for shared playlists (`convex/playlistAudio.ts`)           |
-| `VITE_CONVEX_URL`                                 | Build (`.env.local` locally)        | The Convex deployment the app talks to                                    |
-| `VITE_BASE_URL`                                   | Build, optional                     | Base URL for the YouTube API routes (defaults to `http://localhost:1995`) |
+| Variable                                          | Where                               | Used for                                                                   |
+| ------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------- |
+| `DISCOGS_CONSUMER_KEY`, `DISCOGS_CONSUMER_SECRET` | Convex deployment                   | Discogs sign-in, collection sync and search                                |
+| `JWT_PRIVATE_KEY`, `JWKS`, `SITE_URL`             | Convex deployment                   | Convex Auth (set by `npx @convex-dev/auth`)                                |
+| `YOUTUBE_API_KEY`                                 | Worker secret (`.dev.vars` locally) | `/api/external/youtube/*` track lookup                                     |
+| `YOUTUBE_API_KEY`                                 | Convex deployment                   | Matching audio for shared playlists (`convex/playlistAudio.ts`)            |
+| `VITE_CONVEX_URL`                                 | Build (`.env.local` locally)        | The Convex deployment the app talks to                                     |
+| `VITE_BASE_URL`                                   | Build, optional                     | Base URL for the YouTube API routes (defaults to `http://localhost:1995`)  |
+| `CRATE_SITE_URL`                                  | Convex deployment, optional         | Origin of links the MCP server hands out (defaults to `https://cr8.audio`) |
+| `CONVEX_SITE_URL`                                 | Worker variable, optional           | Where `/api/mcp` forwards, if not `VITE_CONVEX_URL` on `.convex.site`      |
 
 Set Convex variables with `npx convex env set NAME value` or in the Convex
 dashboard. The Discogs secret only lives on Convex, never in the browser
@@ -72,6 +74,15 @@ YouTube video on the server and saves it, so listeners never spend YouTube
 search quota from their browsers. Without `YOUTUBE_API_KEY` on Convex, shared
 tracks with a stored video still play and the rest are skipped.
 
+## MCP server
+
+`https://cr8.audio/api/mcp` is a Streamable HTTP MCP endpoint (a Convex HTTP
+action behind a Worker proxy). Each user creates personal access tokens in
+**Settings → Connections → AI clients**; tools search their library, build
+and reorder playlists, share them and return `/embed/<id>` URLs. Setup for
+Claude Code, Codex and Claude Desktop, the tool list and the `curate_set`
+workflow are in [docs/mcp.md](docs/mcp.md).
+
 ## Scripts
 
 | Command                                                               | What it does                                     |
@@ -86,8 +97,9 @@ tracks with a stored video still play and the rest are skipped.
 
 ```text
 app/          routes (TanStack file routes); app/api/ holds server routes
-convex/       backend: schema, auth, Discogs, playlists
+convex/       backend: schema, auth, Discogs, playlists, MCP server
 lib/          components, hooks, stores (player), API clients
+docs/         guides (MCP server)
 __tests__/    Vitest suites (convex, features, hooks)
 .github/      CI and deploy workflows
 ```

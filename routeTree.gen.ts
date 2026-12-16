@@ -15,6 +15,7 @@ import { Route as UsernameCollectionRouteImport } from './app/$username/collecti
 import { Route as UsernamePlaylistsRouteImport } from './app/$username/playlists'
 import { Route as UsernameTracksRouteImport } from './app/$username/tracks'
 import { Route as AnalyzeSplatRouteImport } from './app/analyze.$'
+import { Route as ApiMcpRouteImport } from './app/api/mcp'
 import { Route as AuthIndexRouteImport } from './app/auth/index'
 import { Route as EmbedPublicIdRouteImport } from './app/embed.$publicId'
 import { Route as ListenUsernameRouteImport } from './app/listen/$username'
@@ -54,6 +55,11 @@ const UsernameTracksRoute = UsernameTracksRouteImport.update({
 const AnalyzeSplatRoute = AnalyzeSplatRouteImport.update({
   id: '/analyze/$',
   path: '/analyze/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMcpRoute = ApiMcpRouteImport.update({
+  id: '/api/mcp',
+  path: '/api/mcp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthIndexRoute = AuthIndexRouteImport.update({
@@ -116,6 +122,7 @@ export interface FileRoutesByFullPath {
   '/$username/playlists': typeof UsernamePlaylistsRoute
   '/$username/tracks': typeof UsernameTracksRoute
   '/analyze/$': typeof AnalyzeSplatRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/embed/$publicId': typeof EmbedPublicIdRoute
   '/listen/$username': typeof ListenUsernameRoute
   '/p/$publicId': typeof PPublicIdRoute
@@ -134,6 +141,7 @@ export interface FileRoutesByTo {
   '/$username/playlists': typeof UsernamePlaylistsRoute
   '/$username/tracks': typeof UsernameTracksRoute
   '/analyze/$': typeof AnalyzeSplatRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/embed/$publicId': typeof EmbedPublicIdRoute
   '/listen/$username': typeof ListenUsernameRoute
   '/p/$publicId': typeof PPublicIdRoute
@@ -153,6 +161,7 @@ export interface FileRoutesById {
   '/$username/playlists': typeof UsernamePlaylistsRoute
   '/$username/tracks': typeof UsernameTracksRoute
   '/analyze/$': typeof AnalyzeSplatRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/embed/$publicId': typeof EmbedPublicIdRoute
   '/listen/$username': typeof ListenUsernameRoute
   '/p/$publicId': typeof PPublicIdRoute
@@ -173,6 +182,7 @@ export interface FileRouteTypes {
     | '/$username/playlists'
     | '/$username/tracks'
     | '/analyze/$'
+    | '/api/mcp'
     | '/embed/$publicId'
     | '/listen/$username'
     | '/p/$publicId'
@@ -191,6 +201,7 @@ export interface FileRouteTypes {
     | '/$username/playlists'
     | '/$username/tracks'
     | '/analyze/$'
+    | '/api/mcp'
     | '/embed/$publicId'
     | '/listen/$username'
     | '/p/$publicId'
@@ -209,6 +220,7 @@ export interface FileRouteTypes {
     | '/$username/playlists'
     | '/$username/tracks'
     | '/analyze/$'
+    | '/api/mcp'
     | '/embed/$publicId'
     | '/listen/$username'
     | '/p/$publicId'
@@ -228,6 +240,7 @@ export interface RootRouteChildren {
   UsernamePlaylistsRoute: typeof UsernamePlaylistsRoute
   UsernameTracksRoute: typeof UsernameTracksRoute
   AnalyzeSplatRoute: typeof AnalyzeSplatRoute
+  ApiMcpRoute: typeof ApiMcpRoute
   EmbedPublicIdRoute: typeof EmbedPublicIdRoute
   ListenUsernameRoute: typeof ListenUsernameRoute
   PPublicIdRoute: typeof PPublicIdRoute
@@ -283,6 +296,13 @@ declare module '@tanstack/react-router' {
       path: '/analyze/$'
       fullPath: '/analyze/$'
       preLoaderRoute: typeof AnalyzeSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mcp': {
+      id: '/api/mcp'
+      path: '/api/mcp'
+      fullPath: '/api/mcp'
+      preLoaderRoute: typeof ApiMcpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth/': {
@@ -364,6 +384,7 @@ const rootRouteChildren: RootRouteChildren = {
   UsernamePlaylistsRoute: UsernamePlaylistsRoute,
   UsernameTracksRoute: UsernameTracksRoute,
   AnalyzeSplatRoute: AnalyzeSplatRoute,
+  ApiMcpRoute: ApiMcpRoute,
   EmbedPublicIdRoute: EmbedPublicIdRoute,
   ListenUsernameRoute: ListenUsernameRoute,
   PPublicIdRoute: PPublicIdRoute,

@@ -11,7 +11,14 @@ async function collectionTracks(ctx: QueryCtx) {
   const userId = await getAuthUserId(ctx);
   const user = userId ? await ctx.db.get(userId) : null;
   if (!user) return null;
+  return await libraryTracksOf(ctx, user);
+}
 
+/** Every track on `user`'s records, in collection order. */
+export async function libraryTracksOf(
+  ctx: Pick<QueryCtx, 'db'>,
+  user: Doc<'users'>,
+) {
   const ownerKey = await resolveCollectionOwnerKey(ctx, user);
   const releases = await ctx.db
     .query('user_releases')

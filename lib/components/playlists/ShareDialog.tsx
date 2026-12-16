@@ -17,7 +17,12 @@ import {
 } from '@/lib/components/ui/dialog';
 import { usePlaylists } from '@/lib/hooks/usePlaylists';
 import { cn } from '@/lib/utils/tailwind';
-import { EMBED_HEIGHT, embedCode, embedUrl, shareUrl } from './share';
+import {
+  EMBED_HEIGHT,
+  embedCode,
+  embedUrl,
+  shareUrl,
+} from '@/convex/lib/shareLinks';
 import { VISIBILITY_OPTIONS } from './visibility';
 
 interface ShareDialogProps {
