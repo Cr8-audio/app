@@ -55,6 +55,20 @@ import { SearchInput } from './SearchInput';
 
 const columnHelper = createColumnHelper<CrateTrack>();
 
+/**
+ * Width and visibility per column of the desktop table, on both the header
+ * and the cells (a fixed table takes its widths from the first row). The
+ * track column takes what is left. Artist folds into the track column below
+ * lg, and genre shows from xl, so the time and actions always fit.
+ */
+const COLUMN_CLASS: Record<string, string> = {
+  favorite: 'w-12 pr-0',
+  artist: 'hidden w-[22%] lg:table-cell',
+  genre: 'hidden w-[20%] xl:table-cell',
+  duration: 'w-16 xl:w-[4.5rem]',
+  actions: 'w-[6.25rem] pl-0 text-right',
+};
+
 function formatArtists(artist: string, extraArtists: string | null) {
   return extraArtists ? `${artist}, ${extraArtists}` : artist;
 }
@@ -242,181 +256,185 @@ export default function TracksTable() {
     }
   };
 
-  const columns = useMemo(
-    () => [
-      columnHelper.display({
-        id: 'favorite',
-        header: '',
-        cell: ({ row }) => {
-          const track = row.original;
-          const isFavorite = checkIsFavorite(track.id);
-          return (
+  // Rebuilt every render on purpose. The cells call handlers that read the
+  // page on screen, the favorites and the player; a memo keyed on the player
+  // alone kept the first render's empty page and favorites after a remount
+  // (switching tabs), so a play queued nothing and hearts showed stale.
+  const columns = [
+    columnHelper.display({
+      id: 'favorite',
+      header: '',
+      cell: ({ row }) => {
+        const track = row.original;
+        const isFavorite = checkIsFavorite(track.id);
+        return (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9 rounded-full"
+            onClick={() => handleToggleFavorite(track)}
+            disabled={isTogglingFavorite === track.id}
+            aria-label={
+              isFavorite ? 'Remove from favorites' : 'Add to favorites'
+            }
+          >
+            <Heart
+              className={cn(
+                'h-4 w-4 transition-colors',
+                isFavorite
+                  ? 'fill-primary text-primary'
+                  : 'text-muted-foreground',
+              )}
+            />
+          </Button>
+        );
+      },
+    }),
+    columnHelper.accessor((row) => row.title, {
+      id: 'title',
+      header: ({ column }) => (
+        <button
+          type="button"
+          className="flex items-center gap-1.5 transition-colors hover:text-foreground"
+          onClick={() => column.toggleSorting()}
+        >
+          Track
+          <ArrowUpDown className="h-3.5 w-3.5" />
+        </button>
+      ),
+      cell: ({ row }) => {
+        const track = row.original;
+        const isCurrent = playingTrackId === track.id;
+        return (
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => void handlePlayToggle(track)}
+              className={cn(
+                'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors',
+                isCurrent
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted text-foreground hover:bg-primary hover:text-primary-foreground',
+                'disabled:cursor-not-allowed disabled:opacity-40',
+              )}
+              aria-label={isCurrent && isPlaying ? 'Pause track' : 'Play track'}
+            >
+              {isCurrent && isPlaying ? (
+                <Pause className="h-4 w-4" />
+              ) : (
+                <Play className="ml-0.5 h-4 w-4" />
+              )}
+            </button>
+            <div className="hidden h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-muted lg:block">
+              {track.artwork ? (
+                <Image
+                  src={track.artwork}
+                  alt=""
+                  width={44}
+                  height={44}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center">
+                  <Rows3 className="h-4 w-4 text-muted-foreground" />
+                </div>
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p
+                className="truncate text-sm font-medium text-foreground"
+                title={track.title}
+              >
+                {track.title}
+              </p>
+              {/* Below lg the artist column folds in here. */}
+              <p className="mt-0.5 truncate text-xs text-muted-foreground lg:hidden">
+                {formatArtists(track.artist, track.extra_artists)}
+              </p>
+              {track.position && (
+                <p className="mt-0.5 hidden truncate text-xs text-muted-foreground lg:block">
+                  Track {track.position}
+                </p>
+              )}
+            </div>
+          </div>
+        );
+      },
+    }),
+    columnHelper.accessor((row) => row.artist, {
+      id: 'artist',
+      header: ({ column }) => (
+        <button
+          type="button"
+          className="flex items-center gap-1.5 transition-colors hover:text-foreground"
+          onClick={() => column.toggleSorting()}
+        >
+          Artist
+          <ArrowUpDown className="h-3.5 w-3.5" />
+        </button>
+      ),
+      cell: ({ row }) => (
+        <p
+          className="truncate text-sm text-muted-foreground"
+          title={formatArtists(row.original.artist, row.original.extra_artists)}
+        >
+          {formatArtists(row.original.artist, row.original.extra_artists)}
+        </p>
+      ),
+    }),
+    columnHelper.accessor((row) => row.genres, {
+      id: 'genre',
+      header: 'Genre / style',
+      cell: ({ row }) => (
+        <p
+          className="truncate text-sm text-muted-foreground"
+          title={formatGenres(row.original.genres, row.original.styles)}
+        >
+          {formatGenres(row.original.genres, row.original.styles)}
+        </p>
+      ),
+    }),
+    columnHelper.accessor((row) => row.duration, {
+      id: 'duration',
+      header: 'Time',
+      cell: ({ getValue }) => (
+        <span className="text-sm tabular-nums text-muted-foreground">
+          {getValue() || '—'}
+        </span>
+      ),
+    }),
+    columnHelper.display({
+      id: 'actions',
+      header: () => <span className="sr-only">Actions</span>,
+      cell: ({ row }) => {
+        const track = row.original;
+        return (
+          <div className="flex items-center justify-end gap-0.5">
             <Button
               variant="ghost"
               size="icon"
               className="h-9 w-9 rounded-full"
-              onClick={() => handleToggleFavorite(track)}
-              disabled={isTogglingFavorite === track.id}
-              aria-label={
-                isFavorite ? 'Remove from favorites' : 'Add to favorites'
-              }
+              onClick={() => handleAddToQueue(track)}
+              title="Add to queue"
+              aria-label={`Add ${track.title} to queue`}
             >
-              <Heart
-                className={cn(
-                  'h-4 w-4 transition-colors',
-                  isFavorite
-                    ? 'fill-primary text-primary'
-                    : 'text-muted-foreground',
-                )}
-              />
+              <ListPlus className="h-4 w-4" />
             </Button>
-          );
-        },
-      }),
-      columnHelper.accessor((row) => row.title, {
-        id: 'title',
-        header: ({ column }) => (
-          <button
-            type="button"
-            className="flex items-center gap-1.5 transition-colors hover:text-foreground"
-            onClick={() => column.toggleSorting()}
-          >
-            Track
-            <ArrowUpDown className="h-3.5 w-3.5" />
-          </button>
-        ),
-        cell: ({ row }) => {
-          const track = row.original;
-          const isCurrent = playingTrackId === track.id;
-          return (
-            <div className="flex min-w-[17rem] items-center gap-3">
-              <button
-                type="button"
-                onClick={() => void handlePlayToggle(track)}
-                className={cn(
-                  'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors',
-                  isCurrent
-                    ? 'bg-primary text-primary-foreground'
-                    : 'bg-muted text-foreground hover:bg-primary hover:text-primary-foreground',
-                  'disabled:cursor-not-allowed disabled:opacity-40',
-                )}
-                aria-label={
-                  isCurrent && isPlaying ? 'Pause track' : 'Play track'
-                }
-              >
-                {isCurrent && isPlaying ? (
-                  <Pause className="h-4 w-4" />
-                ) : (
-                  <Play className="ml-0.5 h-4 w-4" />
-                )}
-              </button>
-              <div className="h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-muted">
-                {track.artwork ? (
-                  <Image
-                    src={track.artwork}
-                    alt=""
-                    width={44}
-                    height={44}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center">
-                    <Rows3 className="h-4 w-4 text-muted-foreground" />
-                  </div>
-                )}
-              </div>
-              <div className="min-w-0">
-                <p className="max-w-[18rem] truncate text-sm font-medium text-foreground">
-                  {track.title}
-                </p>
-                {track.position && (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Track {track.position}
-                  </p>
-                )}
-              </div>
-            </div>
-          );
-        },
-      }),
-      columnHelper.accessor((row) => row.artist, {
-        id: 'artist',
-        header: ({ column }) => (
-          <button
-            type="button"
-            className="flex items-center gap-1.5 transition-colors hover:text-foreground"
-            onClick={() => column.toggleSorting()}
-          >
-            Artist
-            <ArrowUpDown className="h-3.5 w-3.5" />
-          </button>
-        ),
-        cell: ({ row }) => (
-          <p
-            className="max-w-[14rem] truncate text-sm text-muted-foreground"
-            title={formatArtists(
-              row.original.artist,
-              row.original.extra_artists,
-            )}
-          >
-            {formatArtists(row.original.artist, row.original.extra_artists)}
-          </p>
-        ),
-      }),
-      columnHelper.accessor((row) => row.genres, {
-        id: 'genre',
-        header: 'Genre / style',
-        cell: ({ row }) => (
-          <p className="max-w-[15rem] truncate text-sm text-muted-foreground">
-            {formatGenres(row.original.genres, row.original.styles)}
-          </p>
-        ),
-      }),
-      columnHelper.accessor((row) => row.duration, {
-        id: 'duration',
-        header: 'Time',
-        cell: ({ getValue }) => (
-          <span className="text-sm tabular-nums text-muted-foreground">
-            {getValue() || '—'}
-          </span>
-        ),
-      }),
-      columnHelper.display({
-        id: 'actions',
-        header: () => <span className="sr-only">Actions</span>,
-        cell: ({ row }) => {
-          const track = row.original;
-          return (
-            <div className="flex items-center justify-end gap-1">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-9 w-9 rounded-full"
-                onClick={() => handleAddToQueue(track)}
-                title="Add to queue"
-                aria-label={`Add ${track.title} to queue`}
-              >
-                <ListPlus className="h-4 w-4" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-9 w-9 rounded-full"
-                onClick={() => openPlaylistOptions(track)}
-                title="Add to playlist"
-                aria-label={`Add ${track.title} to playlist`}
-              >
-                <PlusCircle className="h-4 w-4" />
-              </Button>
-            </div>
-          );
-        },
-      }),
-    ],
-    // The player and favorites state intentionally rebuild interactive cells.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [playingTrackId, isPlaying, isTogglingFavorite],
-  );
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 rounded-full"
+              onClick={() => openPlaylistOptions(track)}
+              title="Add to playlist"
+              aria-label={`Add ${track.title} to playlist`}
+            >
+              <PlusCircle className="h-4 w-4" />
+            </Button>
+          </div>
+        );
+      },
+    }),
+  ];
 
   const table = useReactTable({
     data: pageTracks,
@@ -632,8 +650,10 @@ export default function TracksTable() {
             })}
           </div>
 
-          <div className="hidden overflow-x-auto rounded-2xl border border-border/70 bg-card md:block">
-            <table className="min-w-full">
+          <div className="hidden overflow-hidden rounded-2xl border border-border/70 bg-card md:block">
+            {/* Fixed layout: the columns share the width they are given, and
+                long text truncates instead of pushing the actions off. */}
+            <table className="w-full table-fixed">
               <thead className="border-b border-border/70 bg-muted/40">
                 {table.getHeaderGroups().map((headerGroup) => (
                   <tr key={headerGroup.id}>
@@ -642,10 +662,8 @@ export default function TracksTable() {
                         key={header.id}
                         scope="col"
                         className={cn(
-                          'px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground',
-                          header.column.id === 'favorite' && 'w-14',
-                          header.column.id === 'duration' && 'w-20',
-                          header.column.id === 'actions' && 'w-24 text-right',
+                          'px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground',
+                          COLUMN_CLASS[header.column.id],
                         )}
                       >
                         {header.isPlaceholder
@@ -673,8 +691,8 @@ export default function TracksTable() {
                       <td
                         key={cell.id}
                         className={cn(
-                          'px-4 py-3',
-                          cell.column.id === 'actions' && 'text-right',
+                          'px-3 py-3',
+                          COLUMN_CLASS[cell.column.id],
                         )}
                       >
                         {flexRender(

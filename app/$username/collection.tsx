@@ -9,7 +9,7 @@ export const Route = createFileRoute('/$username/collection')({
 
 function CollectionPage() {
   return (
-    <main className="mx-auto w-full max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
+    <div className="mx-auto w-full max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
       <LibraryHeader
         active="discogs"
         title="Your shelves, in Crate"
@@ -18,6 +18,6 @@ function CollectionPage() {
       <ErrorBoundary>
         <CrateExplorer />
       </ErrorBoundary>
-    </main>
+    </div>
   );
 }

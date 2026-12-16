@@ -210,3 +210,33 @@ describe('a list shown one page at a time', () => {
     expect(player().queue).toEqual([x]);
   });
 });
+
+// Issue #100: after the player was rebuilt (its video moved to another page
+// or back), "play" on the paused track showed it playing in silence.
+describe('resuming a paused track', () => {
+  it('resumes in the same player without reloading', async () => {
+    player().setQueue([a, b], 0);
+    await player().playTrack(a);
+    player().pauseTrack();
+
+    expect(await player().togglePlayPause(a)).toBe(true);
+    expect(youtube.playVideo).toHaveBeenCalledTimes(2);
+    expect(youtube.loadVideoById).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads it again, from where it paused, into a rebuilt player', async () => {
+    player().setQueue([a, b], 0);
+    await player().playTrack(a);
+    player().pauseTrack();
+    usePlayerStore.setState({ currentTime: 42 });
+    const rebuilt = installFakePlayer();
+
+    expect(await player().togglePlayPause(a)).toBe(true);
+    expect(rebuilt.loadVideoById).toHaveBeenCalledWith(
+      expect.objectContaining({ videoId: 'video-a', startSeconds: 42 }),
+    );
+    expect(player().isPlaying).toBe(true);
+    expect(player().currentTime).toBe(42);
+    expect(player().queue).toHaveLength(2);
+  });
+});

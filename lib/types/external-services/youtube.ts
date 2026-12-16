@@ -1,6 +1,10 @@
 export interface YouTubePlayer {
   destroy(): void;
-  loadVideoById(params: { videoId: string; suggestedQuality: string }): void;
+  loadVideoById(params: {
+    videoId: string;
+    suggestedQuality: string;
+    startSeconds?: number;
+  }): void;
   playVideo(): void;
   pauseVideo(): void;
   stopVideo(): void;

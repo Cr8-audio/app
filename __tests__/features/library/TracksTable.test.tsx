@@ -14,8 +14,16 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/lib/hooks/usePlaylists', () => ({
   usePlaylists: () => ({ playlists: [], isLoading: false }),
 }));
+// Like the real hook, each render gets a lookup over that render's favorites.
+const favorites = new Set<string>();
 vi.mock('@/lib/hooks/useFavorites', () => ({
-  useFavorites: () => ({ toggleFavorite: vi.fn(), isFavorite: () => false }),
+  useFavorites: () => {
+    const current = new Set(favorites);
+    return {
+      toggleFavorite: vi.fn(),
+      isFavorite: (id: string) => current.has(id),
+    };
+  },
 }));
 
 // A library of 25 tracks, shown ten to a page.
@@ -52,8 +60,20 @@ beforeEach(() => {
 
 afterEach(() => {
   player().reset();
+  favorites.clear();
   vi.clearAllMocks();
 });
+
+/** Mount the table before its data arrives, as on switching tabs, then load it. */
+function renderBeforeLoad() {
+  const loaded = vi.mocked(useQuery).getMockImplementation()!;
+  let isLoaded = false;
+  vi.mocked(useQuery).mockImplementation(((query: never, args: never) =>
+    isLoaded ? loaded(query, args) : undefined) as typeof useQuery);
+  const view = render(<TracksTable />);
+  isLoaded = true;
+  return view;
+}
 
 describe('playing from the library table', () => {
   it('plays on through the rest of the page and into the library', async () => {
@@ -112,5 +132,32 @@ describe('playing from the library table', () => {
     expect(playingId()).toBe('t7');
     await player().playNext();
     expect(playingId()).toBe('t2');
+  });
+});
+
+// Issue #106: coming back to the tracks tab, rows were built from the first,
+// empty render and never rebuilt until the player changed.
+describe('after the table mounts before its data (switching tabs)', () => {
+  it('plays on through the library from the first click', async () => {
+    const { rerender } = renderBeforeLoad();
+    rerender(<TracksTable />);
+    playRow('Track t8');
+
+    await waitFor(() => expect(playingId()).toBe('t8'));
+    await waitFor(() => expect(player().queue).toHaveLength(25));
+    await player().playNext();
+    expect(playingId()).toBe('t9');
+  });
+
+  it('shows the favorites that loaded after it', () => {
+    const { rerender } = renderBeforeLoad();
+    rerender(<TracksTable />);
+    favorites.add('t1');
+    rerender(<TracksTable />);
+
+    const row = screen.getByRole('row', { name: /Track t1/ });
+    expect(
+      row.querySelector('button[aria-label="Remove from favorites"]'),
+    ).not.toBeNull();
   });
 });

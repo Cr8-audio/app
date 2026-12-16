@@ -8,10 +8,13 @@ import {
   AvatarImage,
 } from '@/lib/components/ui/avatar';
 import CrateLogo from '@/lib/components/common/Logo';
+import { useIsVideoDocked, VIDEO_DOCK_RESERVE } from '@/lib/player/videoDock';
 
 export default function Sidebar() {
   const { pathname } = useLocation();
   const { username, user } = useAuth();
+  // The player's video docks at the foot of the sidebar while a track is on.
+  const isVideoDocked = useIsVideoDocked();
 
   if (!username) return null;
 
@@ -35,7 +38,12 @@ export default function Sidebar() {
   ];
 
   return (
-    <aside className="hidden h-full w-[15.5rem] flex-shrink-0 flex-col border-r border-border/70 bg-card/75 px-4 py-5 backdrop-blur-xl md:flex">
+    <aside
+      className={cn(
+        'hidden h-full w-[15.5rem] flex-shrink-0 flex-col overflow-y-auto border-r border-border/70 bg-card/75 px-4 py-5 backdrop-blur-xl md:flex',
+        isVideoDocked && VIDEO_DOCK_RESERVE.sidebar,
+      )}
+    >
       <Link
         to="/$username"
         params={{ username }}
